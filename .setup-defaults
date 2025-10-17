@@ -1,0 +1,121 @@
+# =============================================================================
+# Setup Script Default Values
+# =============================================================================
+# This file contains default values for the interactive setup script.
+# Modify these values to customize the defaults for your organization.
+#
+# Based on the infrastructure defined in INFRASTRUCTURE.md (sprkzdoc project)
+#
+# Usage:
+#   - Lines starting with # are comments and will be ignored
+#   - Format: VARIABLE_NAME="value"
+#   - Empty values will be treated as no default
+#   - If this file doesn't exist, hardcoded defaults will be used
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Project Information
+# -----------------------------------------------------------------------------
+
+# Project name (lowercase, hyphens allowed)
+# Pattern: {organization}-{service}-api
+DEFAULT_PROJECT_NAME="sprkzdoc-api"
+
+# Brief description of the project
+DEFAULT_PROJECT_DESCRIPTION="Bun + Elysia REST API with RDS, Redis, and S3 integration"
+
+# Initial semantic version
+DEFAULT_PROJECT_VERSION="0.1.0"
+
+# API title for OpenAPI documentation
+# Leave empty to use project name as default
+DEFAULT_API_TITLE="Sprkzdoc API"
+
+# -----------------------------------------------------------------------------
+# AWS Configuration (Optional)
+# -----------------------------------------------------------------------------
+# These values are only used if user chooses to configure AWS during setup
+# Based on existing sprkzdoc infrastructure in us-west-2
+
+# AWS Account ID (12-digit number)
+DEFAULT_AWS_ACCOUNT_ID="347277718006"
+
+# AWS Region
+# The sprkzdoc infrastructure is deployed in us-west-2
+DEFAULT_AWS_REGION="us-west-2"
+
+# Environment (dev, staging, prod)
+DEFAULT_ENVIRONMENT="dev"
+
+# Route53 Configuration
+# Base domain for the hosted zone (without environment prefix)
+DEFAULT_BASE_DOMAIN="sprkzdoc.com"
+
+# Service subdomain (will be combined with environment)
+# Example: "api" becomes "api.dev.sprkzdoc.com"
+# Leave empty to use project name as subdomain
+DEFAULT_SUBDOMAIN=""
+
+# ECS Cluster Name
+# Pattern: {project}-cluster or use shared cluster
+DEFAULT_CLUSTER_NAME="sprkzdoc-dev-cluster"
+
+# ECS Service Name
+# Leave empty to use "${PROJECT_NAME}-service" pattern
+DEFAULT_SERVICE_NAME=""
+
+# ECS Task Family
+# Leave empty to use "${PROJECT_NAME}-task" pattern
+DEFAULT_TASK_FAMILY=""
+
+# Task Execution Role ARN
+# Leave empty to use "arn:aws:iam::${AWS_ACCOUNT_ID}:role/ecsTaskExecutionRole"
+DEFAULT_TASK_EXECUTION_ROLE=""
+
+# Task Role ARN
+# Pattern: arn:aws:iam::${AWS_ACCOUNT_ID}:role/{project}-task-role
+# Leave empty to use "${PROJECT_NAME}-task-role" pattern
+DEFAULT_TASK_ROLE=""
+
+# -----------------------------------------------------------------------------
+# Additional Infrastructure Resources (Reference Only)
+# -----------------------------------------------------------------------------
+# These resources are available but not configured by setup.sh
+# Add them manually to your deploy.sh environment variables or secrets
+#
+# See INFRASTRUCTURE.md for complete integration examples
+#
+# RDS MySQL Database:
+#   - Identifier: sprkzdoc-mysql-dev
+#   - Host: sprkzdoc-mysql-dev.<random>.us-west-2.rds.amazonaws.com
+#   - Port: 3306
+#   - Database: sprkzdoc_db
+#   - Credentials: Secrets Manager -> dev/sprkzdoc/rds/mysql/master
+#   - Env vars: DB_HOST, DB_USER, DB_NAME, DB_PORT, DB_PASSWORD
+#
+# ElastiCache Redis (Valkey):
+#   - Identifier: sprkzdoc-valkey-dev
+#   - Host: sprkzdoc-valkey-dev.xxxxx.usw2.cache.amazonaws.com
+#   - Port: 6379
+#   - Credentials: Secrets Manager -> dev/sprkzdoc/elasticache/valkey/auth
+#   - Env vars: REDIS_HOST, REDIS_PORT, REDIS_AUTH_TOKEN
+#
+# S3 Buckets (pattern: sprkzdoc-{purpose}-dev):
+#   - sprkzdoc-private-dev (versioned private storage)
+#   - sprkzdoc-static-assets-dev (public CDN assets)
+#   - sprkzdoc-pdf-templates-dev (PDF templates)
+#   - sprkzdoc-incoming-emails-dev (SES email storage)
+#   - sprkzdoc-logs-dev (ALB/application logs)
+#   - sprkzdoc-formman-dev (FormMan storage)
+#
+# CloudWatch Log Groups:
+#   - ECS: /ecs/sprkzdoc-application-dev
+#   - RDS: /aws/rds/instance/sprkzdoc-mysql-dev
+#   - Redis: /aws/elasticache/sprkzdoc-valkey-dev/slow-log
+#
+# To use these resources in your API:
+#   1. Install dependencies: bun add ioredis @aws-sdk/client-s3
+#   2. Add environment variables to deploy.sh task definition
+#   3. Reference secrets for sensitive values (passwords, tokens)
+#   4. See INFRASTRUCTURE.md for complete code examples
+# -----------------------------------------------------------------------------

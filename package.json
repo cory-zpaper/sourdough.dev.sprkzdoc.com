@@ -1,0 +1,17 @@
+{
+  "name": "sourdough",
+  "version": "0.1.0",
+  "description": "API that will support PDF documents uploaded to S3, list those documents, delete theme, and manage versioning.",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch index.ts",
+    "start": "bun run index.ts"
+  },
+  "dependencies": {
+    "elysia": "^1.1.23",
+    "@elysiajs/openapi": "^1.1.4"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.0"
+  }
+}
