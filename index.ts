@@ -1,8 +1,28 @@
 import { Elysia } from "elysia";
 import { openapi } from "@elysiajs/openapi";
+import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { randomUUID } from "crypto";
 
 const VERSION = process.env.VERSION || "0.1.0";
 const PORT = parseInt(process.env.PORT || "3000");
+
+// AWS S3 Configuration
+const AWS_REGION = process.env.AWS_REGION || "us-east-1";
+const S3_BUCKET_NAME = process.env.S3_BUCKET_NAME || "sourdough-pdfs";
+
+const s3Client = new S3Client({ region: AWS_REGION });
+
+// In-memory storage for PDF metadata (use a database in production)
+interface PDFMetadata {
+  id: string;
+  filename: string;
+  size: number;
+  uploadedAt: string;
+  s3Key: string;
+}
+
+const pdfStore = new Map<string, PDFMetadata>();
 
 const app = new Elysia()
   .use(openapi({
@@ -14,7 +34,8 @@ const app = new Elysia()
       },
       tags: [
         { name: "System", description: "System health and information" },
-        { name: "Example", description: "Example endpoints" }
+        { name: "Example", description: "Example endpoints" },
+        { name: "PDF Management", description: "PDF document storage and management operations" }
       ]
     }
   }))
@@ -171,6 +192,164 @@ const app = new Elysia()
       tags: ['Example'],
       summary: 'Echo endpoint',
       description: 'Echoes back the request body'
+    }
+  })
+
+  // PDF Management Endpoints
+
+  // Upload PDF
+  .post("/api/pdfs", async ({ body, set }) => {
+    try {
+      const formData = body as any;
+      const file = formData.file;
+
+      if (!file) {
+        set.status = 400;
+        return { error: "No file provided" };
+      }
+
+      // Validate file type
+      if (!file.type || file.type !== "application/pdf") {
+        set.status = 400;
+        return { error: "Invalid file type. Only PDF files are allowed" };
+      }
+
+      // Generate unique ID and S3 key
+      const id = `pdf_${randomUUID()}`;
+      const s3Key = `pdfs/${id}.pdf`;
+
+      // Read file buffer
+      const buffer = await file.arrayBuffer();
+      const fileBuffer = Buffer.from(buffer);
+
+      // Upload to S3
+      const uploadCommand = new PutObjectCommand({
+        Bucket: S3_BUCKET_NAME,
+        Key: s3Key,
+        Body: fileBuffer,
+        ContentType: "application/pdf",
+      });
+
+      await s3Client.send(uploadCommand);
+
+      // Store metadata
+      const metadata: PDFMetadata = {
+        id,
+        filename: file.name || "unknown.pdf",
+        size: file.size || fileBuffer.length,
+        uploadedAt: new Date().toISOString(),
+        s3Key,
+      };
+
+      pdfStore.set(id, metadata);
+
+      set.status = 201;
+      return {
+        ...metadata,
+        message: "PDF uploaded successfully",
+      };
+    } catch (error) {
+      console.error("Error uploading PDF:", error);
+      set.status = 500;
+      return { error: "Failed to upload PDF to S3" };
+    }
+  }, {
+    detail: {
+      tags: ['PDF Management'],
+      summary: 'Upload a PDF',
+      description: 'Uploads a PDF document to S3'
+    }
+  })
+
+  // List all PDFs
+  .get("/api/pdfs", () => {
+    const pdfs = Array.from(pdfStore.values());
+    return {
+      pdfs,
+      count: pdfs.length,
+    };
+  }, {
+    detail: {
+      tags: ['PDF Management'],
+      summary: 'List all PDFs',
+      description: 'Retrieves a list of all PDF documents stored in S3'
+    }
+  })
+
+  // Get PDF details
+  .get("/api/pdfs/:id", async ({ params, set }) => {
+    const { id } = params;
+    const metadata = pdfStore.get(id);
+
+    if (!metadata) {
+      set.status = 404;
+      return { error: "PDF not found" };
+    }
+
+    try {
+      // Generate presigned URL for download (valid for 1 hour)
+      const downloadUrl = await getSignedUrl(
+        s3Client,
+        new GetObjectCommand({
+          Bucket: S3_BUCKET_NAME,
+          Key: metadata.s3Key,
+        }),
+        { expiresIn: 3600 } // 1 hour
+      );
+
+      return {
+        ...metadata,
+        downloadUrl,
+      };
+    } catch (error) {
+      console.error("Error getting PDF details:", error);
+      set.status = 500;
+      return { error: "Failed to get PDF details" };
+    }
+  }, {
+    detail: {
+      tags: ['PDF Management'],
+      summary: 'Get PDF details',
+      description: 'Retrieves details about a specific PDF document including a presigned download URL'
+    }
+  })
+
+  // Delete PDF
+  .delete("/api/pdfs/:id", async ({ params, set }) => {
+    const { id } = params;
+    const metadata = pdfStore.get(id);
+
+    if (!metadata) {
+      set.status = 404;
+      return { error: "PDF not found" };
+    }
+
+    try {
+      // Delete from S3
+      const deleteCommand = new DeleteObjectCommand({
+        Bucket: S3_BUCKET_NAME,
+        Key: metadata.s3Key,
+      });
+
+      await s3Client.send(deleteCommand);
+
+      // Remove from store
+      pdfStore.delete(id);
+
+      return {
+        message: "PDF deleted successfully",
+        id,
+      };
+    } catch (error) {
+      console.error("Error deleting PDF:", error);
+      set.status = 500;
+      return { error: "Failed to delete PDF from S3" };
+    }
+  }, {
+    detail: {
+      tags: ['PDF Management'],
+      summary: 'Delete a PDF',
+      description: 'Deletes a PDF document from S3'
     }
   })
 

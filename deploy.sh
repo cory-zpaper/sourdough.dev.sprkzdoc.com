@@ -99,6 +99,14 @@ TASK_DEF=$(cat <<EOFTASK
         {
           "name": "VERSION",
           "value": "${VERSION}"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "${AWS_REGION}"
+        },
+        {
+          "name": "S3_BUCKET_NAME",
+          "value": "sourdough-pdfs-${ENVIRONMENT}"
         }
       ],
       "logConfiguration": {

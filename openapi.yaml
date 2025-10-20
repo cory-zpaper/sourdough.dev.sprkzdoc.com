@@ -1,0 +1,317 @@
+openapi: 3.0.0
+info:
+  title: Sourdough-API
+  version: 0.1.0
+  description: API that will support PDF documents uploaded to S3, list those documents, delete theme, and manage versioning.
+
+tags:
+  - name: System
+    description: System health and information
+  - name: Example
+    description: Example endpoints
+  - name: PDF Management
+    description: PDF document storage and management operations
+
+paths:
+  /:
+    get:
+      tags:
+        - System
+      summary: API landing page
+      description: Returns an HTML landing page
+      responses:
+        '200':
+          description: HTML landing page
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /health:
+    get:
+      tags:
+        - System
+      summary: Health check
+      description: Check API health and version
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  version:
+                    type: string
+                    example: 0.1.0
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/hello:
+    get:
+      tags:
+        - Example
+      summary: Hello endpoint
+      description: Returns a greeting message
+      parameters:
+        - in: query
+          name: name
+          schema:
+            type: string
+            default: World
+          description: Name to greet
+      responses:
+        '200':
+          description: Greeting message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Hello, World!
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/echo:
+    post:
+      tags:
+        - Example
+      summary: Echo endpoint
+      description: Echoes back the request body
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Echoed request body
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: object
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/pdfs:
+    get:
+      tags:
+        - PDF Management
+      summary: List all PDFs
+      description: Retrieves a list of all PDF documents stored in S3
+      responses:
+        '200':
+          description: List of PDF documents
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pdfs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          description: Unique identifier for the PDF
+                          example: pdf_123abc
+                        filename:
+                          type: string
+                          description: Original filename of the PDF
+                          example: document.pdf
+                        size:
+                          type: integer
+                          description: File size in bytes
+                          example: 1024000
+                        uploadedAt:
+                          type: string
+                          format: date-time
+                          description: Timestamp when the PDF was uploaded
+                        s3Key:
+                          type: string
+                          description: S3 object key
+                          example: pdfs/pdf_123abc.pdf
+                  count:
+                    type: integer
+                    description: Total number of PDFs
+                    example: 5
+    post:
+      tags:
+        - PDF Management
+      summary: Upload a PDF
+      description: Uploads a PDF document to S3
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF file to upload
+      responses:
+        '201':
+          description: PDF uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    description: Unique identifier for the uploaded PDF
+                    example: pdf_123abc
+                  filename:
+                    type: string
+                    description: Original filename
+                    example: document.pdf
+                  size:
+                    type: integer
+                    description: File size in bytes
+                    example: 1024000
+                  uploadedAt:
+                    type: string
+                    format: date-time
+                  s3Key:
+                    type: string
+                    description: S3 object key
+                    example: pdfs/pdf_123abc.pdf
+                  message:
+                    type: string
+                    example: PDF uploaded successfully
+        '400':
+          description: Bad request (invalid file type or missing file)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Invalid file type. Only PDF files are allowed
+        '500':
+          description: Server error during upload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Failed to upload PDF to S3
+
+  /api/pdfs/{id}:
+    get:
+      tags:
+        - PDF Management
+      summary: Get PDF details
+      description: Retrieves details about a specific PDF document including a presigned download URL
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: PDF document ID
+          example: pdf_123abc
+      responses:
+        '200':
+          description: PDF details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    example: pdf_123abc
+                  filename:
+                    type: string
+                    example: document.pdf
+                  size:
+                    type: integer
+                    example: 1024000
+                  uploadedAt:
+                    type: string
+                    format: date-time
+                  s3Key:
+                    type: string
+                    example: pdfs/pdf_123abc.pdf
+                  downloadUrl:
+                    type: string
+                    description: Presigned URL for downloading the PDF (expires in 1 hour)
+                    example: https://s3.amazonaws.com/bucket/pdfs/pdf_123abc.pdf?signature=...
+        '404':
+          description: PDF not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: PDF not found
+    delete:
+      tags:
+        - PDF Management
+      summary: Delete a PDF
+      description: Deletes a PDF document from S3
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: PDF document ID
+          example: pdf_123abc
+      responses:
+        '200':
+          description: PDF deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: PDF deleted successfully
+                  id:
+                    type: string
+                    example: pdf_123abc
+        '404':
+          description: PDF not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: PDF not found
+        '500':
+          description: Server error during deletion
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Failed to delete PDF from S3
