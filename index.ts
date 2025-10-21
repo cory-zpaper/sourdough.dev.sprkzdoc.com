@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -25,6 +26,14 @@ interface PDFMetadata {
 const pdfStore = new Map<string, PDFMetadata>();
 
 const app = new Elysia()
+  .use(cors({
+    origin: [
+      "https://sourdough.ui.dev.sprkzdoc.com",
+      "http://localhost:5173",
+      /\.sprkzdoc\.com$/
+    ],
+    credentials: true
+  }))
   .use(openapi({
     documentation: {
       info: {
