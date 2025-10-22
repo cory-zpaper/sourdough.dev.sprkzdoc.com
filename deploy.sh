@@ -107,6 +107,10 @@ TASK_DEF=$(cat <<EOFTASK
         {
           "name": "S3_BUCKET_NAME",
           "value": "sourdough-pdfs-${ENVIRONMENT}"
+        },
+        {
+          "name": "DYNAMODB_TABLE_NAME",
+          "value": "pdf-metadata"
         }
       ],
       "logConfiguration": {

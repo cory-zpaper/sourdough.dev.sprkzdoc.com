@@ -11,6 +11,11 @@ function App() {
   const [error, setError] = useState(null)
   const [selectedPdf, setSelectedPdf] = useState(null)
   const [pdfUrl, setPdfUrl] = useState(null)
+  const [metadataModal, setMetadataModal] = useState({ open: false, pdf: null })
+  const [metadataText, setMetadataText] = useState('')
+  const [metadataLoading, setMetadataLoading] = useState(false)
+  const [metadataSaving, setMetadataSaving] = useState(false)
+  const [metadataError, setMetadataError] = useState(null)
 
   // Fetch PDFs on mount
   useEffect(() => {
@@ -161,11 +166,103 @@ function App() {
     return new Date(isoString).toLocaleString()
   }
 
+  const openMetadataModal = async (pdf) => {
+    setMetadataModal({ open: true, pdf })
+    setMetadataText('')
+    setMetadataError(null)
+    setMetadataLoading(true)
+
+    try {
+      // Fetch existing metadata
+      const response = await fetch(`${API_URL}/api/pdfs/${pdf.id}/metadata`)
+
+      if (response.ok) {
+        const data = await response.json()
+        // Extract just the metadata field and format it nicely
+        setMetadataText(JSON.stringify(data.metadata || {}, null, 2))
+      } else if (response.status === 404) {
+        // No metadata exists yet, start with empty object
+        setMetadataText(JSON.stringify({}, null, 2))
+      } else {
+        throw new Error('Failed to fetch metadata')
+      }
+    } catch (err) {
+      console.error('Error fetching metadata:', err)
+      setMetadataError('Failed to load metadata')
+      setMetadataText(JSON.stringify({}, null, 2))
+    } finally {
+      setMetadataLoading(false)
+    }
+  }
+
+  const closeMetadataModal = () => {
+    setMetadataModal({ open: false, pdf: null })
+    setMetadataText('')
+    setMetadataError(null)
+  }
+
+  const saveMetadata = async () => {
+    if (!metadataModal.pdf) return
+
+    // Validate JSON
+    try {
+      const parsedMetadata = JSON.parse(metadataText)
+
+      if (typeof parsedMetadata !== 'object' || Array.isArray(parsedMetadata)) {
+        setMetadataError('Metadata must be a JSON object')
+        return
+      }
+
+      setMetadataSaving(true)
+      setMetadataError(null)
+
+      const response = await fetch(`${API_URL}/api/pdfs/${metadataModal.pdf.id}/metadata`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: metadataText,
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to save metadata')
+      }
+
+      const result = await response.json()
+
+      // Success - close modal
+      closeMetadataModal()
+      setError(null)
+
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        setMetadataError('Invalid JSON format')
+      } else {
+        setMetadataError(err.message || 'Failed to save metadata')
+      }
+      console.error('Error saving metadata:', err)
+    } finally {
+      setMetadataSaving(false)
+    }
+  }
+
   return (
     <div className="app">
       <header className="header">
-        <h1>PDF API Test Bed</h1>
-        <p>Upload, view, and manage PDFs via the Sourdough API</p>
+        <div className="header-content">
+          <div className="header-text">
+            <h1>PDF API Test Bed</h1>
+            <p>Upload, view, and manage PDFs via the Sourdough API</p>
+          </div>
+          <a
+            href="https://sourdough.dev.sprkzdoc.com/openapi"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="api-docs-link"
+          >
+            📖 API Documentation
+          </a>
+        </div>
       </header>
 
       {error && (
@@ -251,6 +348,13 @@ function App() {
                   </div>
                   <div className="pdf-actions" onClick={(e) => e.stopPropagation()}>
                     <button
+                      onClick={() => openMetadataModal(pdf)}
+                      className="btn btn-secondary"
+                      title="Edit metadata"
+                    >
+                      Metadata
+                    </button>
+                    <button
                       onClick={() => downloadPDF(pdf.id, pdf.filename)}
                       className="btn btn-primary"
                     >
@@ -289,6 +393,75 @@ function App() {
           </section>
         )}
       </div>
+
+      {/* Metadata Modal */}
+      {metadataModal.open && (
+        <div className="modal-overlay" onClick={closeMetadataModal}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Edit Metadata</h2>
+              <button onClick={closeMetadataModal} className="modal-close-btn">×</button>
+            </div>
+
+            <div className="modal-body">
+              {metadataModal.pdf && (
+                <div className="modal-info">
+                  <strong>PDF:</strong> {metadataModal.pdf.filename}
+                  <br />
+                  <strong>ID:</strong> {metadataModal.pdf.id}
+                </div>
+              )}
+
+              {metadataError && (
+                <div className="metadata-error">
+                  {metadataError}
+                </div>
+              )}
+
+              {metadataLoading ? (
+                <div className="metadata-loading">
+                  <div className="spinner"></div>
+                  <p>Loading metadata...</p>
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="metadata-textarea" className="metadata-label">
+                    Metadata JSON:
+                  </label>
+                  <textarea
+                    id="metadata-textarea"
+                    className="metadata-textarea"
+                    value={metadataText}
+                    onChange={(e) => setMetadataText(e.target.value)}
+                    placeholder='{\n  "title": "Document Title",\n  "author": "Author Name",\n  "tags": ["tag1", "tag2"]\n}'
+                    rows={15}
+                  />
+                  <p className="metadata-hint">
+                    Enter valid JSON object. Example: {"{"}"title": "My Document", "author": "John Doe"{"}"}
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button
+                onClick={closeMetadataModal}
+                className="btn btn-secondary"
+                disabled={metadataSaving}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveMetadata}
+                className="btn btn-primary"
+                disabled={metadataLoading || metadataSaving}
+              >
+                {metadataSaving ? 'Saving...' : 'Save Metadata'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

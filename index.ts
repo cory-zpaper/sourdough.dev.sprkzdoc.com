@@ -3,16 +3,27 @@ import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, PutCommand, GetCommand, DeleteCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { randomUUID } from "crypto";
 
 const VERSION = process.env.VERSION || "0.1.0";
 const PORT = parseInt(process.env.PORT || "3000");
 
-// AWS S3 Configuration
+// AWS Configuration
 const AWS_REGION = process.env.AWS_REGION || "us-east-1";
 const S3_BUCKET_NAME = process.env.S3_BUCKET_NAME || "sourdough-pdfs";
+const DYNAMODB_TABLE_NAME = process.env.DYNAMODB_TABLE_NAME || "pdf-metadata";
 
+// AWS Clients
 const s3Client = new S3Client({ region: AWS_REGION });
+
+const dynamoClient = new DynamoDBClient({ region: AWS_REGION });
+const docClient = DynamoDBDocumentClient.from(dynamoClient, {
+  marshallOptions: {
+    removeUndefinedValues: true,
+  },
+});
 
 // In-memory storage for PDF metadata (use a database in production)
 interface PDFMetadata {
@@ -44,7 +55,8 @@ const app = new Elysia()
       tags: [
         { name: "System", description: "System health and information" },
         { name: "Example", description: "Example endpoints" },
-        { name: "PDF Management", description: "PDF document storage and management operations" }
+        { name: "PDF Management", description: "PDF document storage and management operations" },
+        { name: "Metadata", description: "PDF metadata storage and retrieval operations" }
       ]
     }
   }))
@@ -135,6 +147,10 @@ const app = new Elysia()
         <div class="links">
             <a href="${baseUrl}/openapi" class="link-button">
                 <span>📖 API Documentation (Scalar UI)</span>
+                <span>→</span>
+            </a>
+            <a href="https://sourdough.ui.dev.sprkzdoc.com" class="link-button">
+                <span>🧪 UI Test Bed</span>
                 <span>→</span>
             </a>
             <a href="${baseUrl}/health" class="link-button">
@@ -359,6 +375,162 @@ const app = new Elysia()
       tags: ['PDF Management'],
       summary: 'Delete a PDF',
       description: 'Deletes a PDF document from S3'
+    }
+  })
+
+  // Metadata Management Endpoints
+
+  // Create or update metadata for a PDF
+  .post("/api/pdfs/:id/metadata", async ({ params, body, set }) => {
+    const { id } = params;
+
+    try {
+      // Validate that the body contains metadata
+      if (!body || typeof body !== 'object') {
+        set.status = 400;
+        return { error: "Invalid metadata. Must be a JSON object" };
+      }
+
+      const now = new Date().toISOString();
+
+      // Check if metadata already exists
+      const existingMetadata = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      const metadataRecord = {
+        s3Key: id,
+        metadata: body,
+        createdAt: existingMetadata.Item?.createdAt || now,
+        updatedAt: now,
+      };
+
+      // Upsert metadata to DynamoDB
+      await docClient.send(
+        new PutCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Item: metadataRecord,
+        })
+      );
+
+      set.status = existingMetadata.Item ? 200 : 201;
+      return {
+        message: existingMetadata.Item ? "Metadata updated successfully" : "Metadata created successfully",
+        ...metadataRecord,
+      };
+    } catch (error) {
+      console.error("Error saving metadata:", error);
+      set.status = 500;
+      return { error: "Failed to save metadata to DynamoDB" };
+    }
+  }, {
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Create or update PDF metadata',
+      description: 'Associates JSON metadata with a PDF document using its S3 key/ID. Creates new metadata or updates existing metadata.'
+    }
+  })
+
+  // Get metadata for a PDF
+  .get("/api/pdfs/:id/metadata", async ({ params, set }) => {
+    const { id } = params;
+
+    try {
+      const result = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      if (!result.Item) {
+        set.status = 404;
+        return { error: "Metadata not found for this PDF" };
+      }
+
+      return result.Item;
+    } catch (error) {
+      console.error("Error retrieving metadata:", error);
+      set.status = 500;
+      return { error: "Failed to retrieve metadata from DynamoDB" };
+    }
+  }, {
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Get PDF metadata',
+      description: 'Retrieves the JSON metadata associated with a PDF document by its S3 key/ID'
+    }
+  })
+
+  // Delete metadata for a PDF
+  .delete("/api/pdfs/:id/metadata", async ({ params, set }) => {
+    const { id } = params;
+
+    try {
+      // Check if metadata exists
+      const existingMetadata = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      if (!existingMetadata.Item) {
+        set.status = 404;
+        return { error: "Metadata not found for this PDF" };
+      }
+
+      // Delete from DynamoDB
+      await docClient.send(
+        new DeleteCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      return {
+        message: "Metadata deleted successfully",
+        s3Key: id,
+      };
+    } catch (error) {
+      console.error("Error deleting metadata:", error);
+      set.status = 500;
+      return { error: "Failed to delete metadata from DynamoDB" };
+    }
+  }, {
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Delete PDF metadata',
+      description: 'Removes the JSON metadata associated with a PDF document'
+    }
+  })
+
+  // List all metadata entries
+  .get("/api/metadata", async ({ set }) => {
+    try {
+      const result = await docClient.send(
+        new ScanCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+        })
+      );
+
+      return {
+        metadata: result.Items || [],
+        count: result.Count || 0,
+      };
+    } catch (error) {
+      console.error("Error listing metadata:", error);
+      set.status = 500;
+      return { error: "Failed to list metadata from DynamoDB" };
+    }
+  }, {
+    detail: {
+      tags: ['Metadata'],
+      summary: 'List all metadata',
+      description: 'Retrieves all PDF metadata entries stored in DynamoDB'
     }
   })
 

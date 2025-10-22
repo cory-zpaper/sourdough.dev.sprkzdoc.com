@@ -35,7 +35,7 @@ bun install
 bun run dev
 ```
 
-The API will be available at `http://localhost:3000`
+The API will be available at `http://sourdough.dev.sprkzdoc.com/`
 
 ### Production
 
@@ -52,6 +52,33 @@ bun run start
 - `GET /openapi/json` - OpenAPI specification (JSON)
 - `GET /api/hello?name=World` - Example GET endpoint
 - `POST /api/echo` - Example POST endpoint
+
+## OpenAPI Specification
+
+The API documentation is auto-generated using the `@elysiajs/openapi` plugin.
+
+### Syncing the OpenAPI YAML file
+
+To keep the `openapi.yaml` file in sync with the running API:
+
+1. **Start the API server** (in one terminal):
+   ```bash
+   bun run dev
+   ```
+Note that this step is optional and not needed for the script to run successfully. The API is already available at https://sourdough.dev.sprkzdoc.com/ and the sync-openapi script has already been updated to pull it from there.
+
+2. **Run the sync script** (in another terminal):
+   ```bash
+   bun run sync-openapi
+   ```
+
+This will fetch the latest OpenAPI spec from `/openapi/json` and convert it to YAML format, overwriting `openapi.yaml`.
+
+**When to sync:**
+- After adding new endpoints
+- After modifying endpoint descriptions or parameters
+- Before committing API changes
+- Before generating client SDKs from the OpenAPI spec
 
 ## Docker
 
