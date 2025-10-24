@@ -36,6 +36,65 @@ interface PDFMetadata {
 
 const pdfStore = new Map<string, PDFMetadata>();
 
+// Initialize PDF store from S3 on startup
+async function initializePDFStore() {
+  console.log("📦 Initializing PDF store from S3...");
+
+  try {
+    const listCommand = new ListObjectsV2Command({
+      Bucket: S3_BUCKET_NAME,
+      Prefix: "pdfs/",
+    });
+
+    const response = await s3Client.send(listCommand);
+
+    if (!response.Contents || response.Contents.length === 0) {
+      console.log("📭 No existing PDFs found in S3");
+      return;
+    }
+
+    let loadedCount = 0;
+
+    for (const object of response.Contents) {
+      if (!object.Key || !object.Key.endsWith('.pdf')) continue;
+
+      try {
+        // Extract ID from S3 key (format: pdfs/pdf_<uuid>.pdf)
+        const id = object.Key.replace('pdfs/', '').replace('.pdf', '');
+
+        // Get object metadata to retrieve original filename
+        const headCommand = new HeadObjectCommand({
+          Bucket: S3_BUCKET_NAME,
+          Key: object.Key,
+        });
+
+        const headResponse = await s3Client.send(headCommand);
+
+        // Reconstruct metadata from S3 object
+        const metadata: PDFMetadata = {
+          id,
+          filename: headResponse.Metadata?.filename || object.Key.split('/').pop() || 'unknown.pdf',
+          size: object.Size || 0,
+          uploadedAt: object.LastModified?.toISOString() || new Date().toISOString(),
+          s3Key: object.Key,
+        };
+
+        pdfStore.set(id, metadata);
+        loadedCount++;
+      } catch (error) {
+        console.error(`⚠️  Failed to load metadata for ${object.Key}:`, error);
+      }
+    }
+
+    console.log(`✅ Loaded ${loadedCount} PDF(s) from S3`);
+  } catch (error) {
+    console.error("❌ Error initializing PDF store from S3:", error);
+  }
+}
+
+// Initialize the store before starting the server
+await initializePDFStore();
+
 const app = new Elysia()
   .use(cors({
     origin: [
@@ -247,12 +306,15 @@ const app = new Elysia()
       const buffer = await file.arrayBuffer();
       const fileBuffer = Buffer.from(buffer);
 
-      // Upload to S3
+      // Upload to S3 with filename in metadata
       const uploadCommand = new PutObjectCommand({
         Bucket: S3_BUCKET_NAME,
         Key: s3Key,
         Body: fileBuffer,
         ContentType: "application/pdf",
+        Metadata: {
+          filename: file.name || "unknown.pdf",
+        },
       });
 
       await s3Client.send(uploadCommand);
