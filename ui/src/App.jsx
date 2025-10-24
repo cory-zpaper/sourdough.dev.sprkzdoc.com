@@ -1,7 +1,58 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL || ''
+
+// Wrapper component for pdf-viewer that updates pdf-url attribute
+function PDFViewerWrapper({ pdfUrl }) {
+  const viewerRef = useRef(null)
+
+  console.log('🔄 PDFViewerWrapper render, pdfUrl:', pdfUrl?.substring(0, 100))
+
+  // Create the element once on mount
+  useEffect(() => {
+    console.log('🏗️ Creating pdf-viewer element (once)')
+
+    const viewer = document.createElement('pdf-viewer')
+    viewer.setAttribute('show-thumbnails', 'true')
+    viewer.setAttribute('show-toolbar', 'true')
+    viewer.setAttribute('zoom-percent', '100')
+
+    viewerRef.current = viewer
+
+    // Append to DOM
+    const container = document.querySelector('.pdf-viewer-mount-point')
+    if (container) {
+      container.appendChild(viewer)
+    }
+
+    console.log('✅ PDF viewer element created and mounted')
+
+    // Cleanup on unmount
+    return () => {
+      console.log('🧨 PDFViewerWrapper cleanup - removing element')
+      if (viewerRef.current && viewerRef.current.parentNode) {
+        viewerRef.current.parentNode.removeChild(viewerRef.current)
+      }
+      viewerRef.current = null
+    }
+  }, []) // Empty deps - only run once!
+
+  // Update the pdf-url attribute when pdfUrl prop changes
+  useEffect(() => {
+    console.log('🎯 pdfUrl changed, updating attribute to:', pdfUrl?.substring(0, 100))
+
+    if (viewerRef.current && pdfUrl) {
+      console.log('📝 Setting pdf-url attribute via setAttribute')
+      viewerRef.current.setAttribute('pdf-url', pdfUrl)
+      console.log('✅ Attribute set successfully')
+    } else {
+      console.log('⚠️ Cannot set attribute - viewerRef or pdfUrl missing')
+    }
+  }, [pdfUrl]) // Run when pdfUrl changes
+
+  return <div className="pdf-viewer-mount-point"></div>
+}
 
 function App() {
   const [pdfs, setPdfs] = useState([])
@@ -11,6 +62,7 @@ function App() {
   const [error, setError] = useState(null)
   const [selectedPdf, setSelectedPdf] = useState(null)
   const [pdfUrl, setPdfUrl] = useState(null)
+  const [viewerKey, setViewerKey] = useState(0)
   const [metadataModal, setMetadataModal] = useState({ open: false, pdf: null })
   const [metadataText, setMetadataText] = useState('')
   const [metadataLoading, setMetadataLoading] = useState(false)
@@ -125,14 +177,28 @@ function App() {
 
   const selectPDF = async (pdf) => {
     try {
+      console.log('📄 selectPDF called for:', pdf.filename, 'ID:', pdf.id)
       setError(null)
+
+      // Clear the viewer first to unmount the component
+      console.log('🧹 Clearing pdfUrl and selectedPdf first')
+      setPdfUrl(null)
+      setSelectedPdf(null)
+
+      // Wait a moment for React to process the unmount and for the web component to cleanup
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      console.log('🆕 Now setting new PDF')
       setSelectedPdf(pdf)
 
       // Fetch the download URL
+      console.log('🌐 Fetching download URL for PDF:', pdf.id)
       const response = await fetch(`${API_URL}/api/pdfs/${pdf.id}`)
       const data = await response.json()
 
+      console.log('✅ Got response, downloadUrl exists:', !!data.downloadUrl)
       if (data.downloadUrl) {
+        console.log('🔗 Setting pdfUrl to:', data.downloadUrl.substring(0, 100))
         setPdfUrl(data.downloadUrl)
       }
     } catch (err) {
@@ -383,12 +449,7 @@ function App() {
               </button>
             </div>
             <div className="viewer-container">
-              <pdf-viewer
-                pdf-url={pdfUrl}
-                show-thumbnails="true"
-                show-toolbar="true"
-                zoom-percent="100"
-              ></pdf-viewer>
+              <PDFViewerWrapper key={pdfUrl} pdfUrl={pdfUrl} />
             </div>
           </section>
         )}
