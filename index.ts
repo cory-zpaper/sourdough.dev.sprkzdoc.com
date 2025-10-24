@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/bun";
 import { Elysia } from "elysia";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
@@ -6,6 +7,29 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, PutCommand, GetCommand, DeleteCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { randomUUID } from "crypto";
+
+// Initialize Sentry
+const SENTRY_DSN = process.env.SENTRY_DSN;
+const SENTRY_ENVIRONMENT = process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development";
+
+if (SENTRY_DSN) {
+  Sentry.init({
+    dsn: SENTRY_DSN,
+    environment: SENTRY_ENVIRONMENT,
+    tracesSampleRate: SENTRY_ENVIRONMENT === "production" ? 0.1 : 1.0, // 10% in prod, 100% in dev
+    beforeSend(event, hint) {
+      // Log errors to console in development
+      if (SENTRY_ENVIRONMENT !== "production") {
+        console.error("Sentry Event:", event);
+        console.error("Sentry Hint:", hint);
+      }
+      return event;
+    },
+  });
+  console.log(`✅ Sentry initialized (environment: ${SENTRY_ENVIRONMENT})`);
+} else {
+  console.log("⚠️  Sentry DSN not configured - error tracking disabled");
+}
 
 const VERSION = process.env.VERSION || "0.1.0";
 const PORT = parseInt(process.env.PORT || "3000");
@@ -89,6 +113,10 @@ async function initializePDFStore() {
     console.log(`✅ Loaded ${loadedCount} PDF(s) from S3`);
   } catch (error) {
     console.error("❌ Error initializing PDF store from S3:", error);
+    Sentry.captureException(error, {
+      tags: { operation: "initializePDFStore" },
+      level: "warning", // Non-critical - app can still function
+    });
   }
 }
 
@@ -337,6 +365,10 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error uploading PDF:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "uploadPDF", endpoint: "/api/pdfs" },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to upload PDF to S3" };
     }
@@ -390,6 +422,11 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error getting PDF details:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "getPDFDetails", endpoint: "/api/pdfs/:id" },
+        extra: { pdfId: params.id },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to get PDF details" };
     }
@@ -429,6 +466,11 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error deleting PDF:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "deletePDF", endpoint: "/api/pdfs/:id" },
+        extra: { pdfId: params.id },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to delete PDF from S3" };
     }
@@ -485,6 +527,11 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error saving metadata:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "saveMetadata", endpoint: "/api/pdfs/:id/metadata" },
+        extra: { pdfId: params.id },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to save metadata to DynamoDB" };
     }
@@ -516,6 +563,11 @@ const app = new Elysia()
       return result.Item;
     } catch (error) {
       console.error("Error retrieving metadata:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "getMetadata", endpoint: "/api/pdfs/:id/metadata" },
+        extra: { pdfId: params.id },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to retrieve metadata from DynamoDB" };
     }
@@ -559,6 +611,11 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error deleting metadata:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "deleteMetadata", endpoint: "/api/pdfs/:id/metadata" },
+        extra: { pdfId: params.id },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to delete metadata from DynamoDB" };
     }
@@ -585,6 +642,10 @@ const app = new Elysia()
       };
     } catch (error) {
       console.error("Error listing metadata:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "listMetadata", endpoint: "/api/metadata" },
+        level: "error",
+      });
       set.status = 500;
       return { error: "Failed to list metadata from DynamoDB" };
     }

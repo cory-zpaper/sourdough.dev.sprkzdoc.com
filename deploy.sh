@@ -30,6 +30,10 @@ TASK_ROLE="arn:aws:iam::347277718006:role/sourdough-task-role"
 # CloudWatch Logs
 LOG_GROUP="/ecs/${PROJECT_NAME}"
 
+# Sentry Configuration (optional - leave empty to disable)
+# Get your DSN from: https://sentry.io/settings/[your-org]/projects/[your-project]/keys/
+SENTRY_DSN="${SENTRY_DSN:-}"  # Can be set via environment variable
+
 # =============================================================================
 # DEPLOYMENT SCRIPT - NO CHANGES NEEDED BELOW THIS LINE
 # =============================================================================
@@ -111,6 +115,16 @@ TASK_DEF=$(cat <<EOFTASK
         {
           "name": "DYNAMODB_TABLE_NAME",
           "value": "pdf-metadata"
+        },
+        {
+          "name": "SENTRY_ENVIRONMENT",
+          "value": "${ENVIRONMENT}"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "SENTRY_DSN",
+          "valueFrom": "arn:aws:ssm:${AWS_REGION}:${AWS_ACCOUNT_ID}:parameter/sourdough/sentry-dsn"
         }
       ],
       "logConfiguration": {

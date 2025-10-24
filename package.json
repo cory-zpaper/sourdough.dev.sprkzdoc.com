@@ -15,6 +15,7 @@
     "@aws-sdk/s3-request-presigner": "^3.913.0",
     "@elysiajs/cors": "^1.4.0",
     "@elysiajs/openapi": "^1.1.4",
+    "@sentry/bun": "^10.22.0",
     "elysia": "^1.1.23"
   },
   "devDependencies": {
