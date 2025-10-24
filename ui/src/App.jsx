@@ -179,16 +179,6 @@ function App() {
     try {
       console.log('📄 selectPDF called for:', pdf.filename, 'ID:', pdf.id)
       setError(null)
-
-      // Clear the viewer first to unmount the component
-      console.log('🧹 Clearing pdfUrl and selectedPdf first')
-      setPdfUrl(null)
-      setSelectedPdf(null)
-
-      // Wait a moment for React to process the unmount and for the web component to cleanup
-      await new Promise(resolve => setTimeout(resolve, 100))
-
-      console.log('🆕 Now setting new PDF')
       setSelectedPdf(pdf)
 
       // Fetch the download URL
@@ -449,7 +439,7 @@ function App() {
               </button>
             </div>
             <div className="viewer-container">
-              <PDFViewerWrapper key={pdfUrl} pdfUrl={pdfUrl} />
+              <PDFViewerWrapper pdfUrl={pdfUrl} />
             </div>
           </section>
         )}
