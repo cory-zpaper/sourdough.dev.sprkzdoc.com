@@ -9,7 +9,8 @@ Integrated the custom `<pdf-viewer>` web component from `https://viewer.dev.sprk
 Added the required CSS and JavaScript for the pdf-viewer component:
 ```html
 <link rel="stylesheet" href="https://viewer.dev.sprkzdoc.com/pdf-viewer.css" />
-<script src="https://viewer.dev.sprkzdoc.com/pdf-viewer.iife.js" defer></script>
+<!--<script src="https://viewer.dev.sprkzdoc.com/pdf-viewer.iife.js" defer></script>-->
+<script src="httpssprkzdoc.com/pdf-viewer.iife.js" defer></script>
 ```
 
 ### 2. React State (`App.jsx`)
