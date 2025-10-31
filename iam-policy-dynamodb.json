@@ -12,7 +12,14 @@
         "dynamodb:Query"
       ],
       "Resource": [
-        "arn:aws:dynamodb:*:*:table/pdf-metadata"
+        "arn:aws:dynamodb:us-west-2:347277718006:table/pdf-metadata",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-journey-templates-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-channel-templates-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-message-templates-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-viewer-configs-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-journeys-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-webhooks-dev",
+        "arn:aws:dynamodb:us-west-2:347277718006:table/sourdough-organizations-dev"
       ]
     }
   ]

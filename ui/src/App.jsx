@@ -3,11 +3,43 @@ import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL || ''
 
-// Wrapper component for pdf-viewer that updates pdf-url attribute
-function PDFViewerWrapper({ pdfUrl }) {
+/**
+ * TypeScript-style interface (JSDoc) for PDF metadata structure
+ * @typedef {Object} PDFMetadata
+ * @property {string} createdAt - ISO timestamp when metadata was created
+ * @property {Object} metadata - The metadata object
+ * @property {Object} metadata.summary - Summary of field assignments
+ * @property {Object} metadata.summary.fieldsByRole - Count of fields by role
+ * @property {number} metadata.summary.assignedFields - Total assigned fields
+ * @property {number} metadata.summary.totalFields - Total form fields in PDF
+ * @property {number} metadata.summary.totalStickers - Total stickers
+ * @property {number} metadata.summary.unassignedFields - Total unassigned fields
+ * @property {string} metadata.filename - Original filename
+ * @property {Object} metadata.workflow - Workflow stage information
+ * @property {string} metadata.workflow.currentStage - Current workflow stage
+ * @property {Array} metadata.workflow.workflowStages - Array of workflow stages
+ * @property {string} metadata.workflow.lastModified - Last modification timestamp
+ * @property {Array} metadata.erxStickers - Array of eRx stickers
+ * @property {Object} metadata.fieldAssignments - Map of field names to role assignments
+ * @property {string} metadata.templateId - Template ID
+ * @property {string} metadata.timestamp - Metadata creation timestamp
+ * @property {string} updatedAt - ISO timestamp when metadata was last updated
+ * @property {string} s3Key - S3 key for the PDF
+ */
+
+/**
+ * Wrapper component for pdf-viewer that updates pdf-url and pdf-metadata attributes
+ * @param {Object} props
+ * @param {string} props.pdfUrl - URL to the PDF document
+ * @param {PDFMetadata|null} props.pdfMetadata - Metadata for the PDF
+ * @param {string} props.role - Role to filter form fields by (e.g., 'patient', 'erx')
+ */
+function PDFViewerWrapper({ pdfUrl, pdfMetadata, role = 'patient' }) {
   const viewerRef = useRef(null)
 
   console.log('🔄 PDFViewerWrapper render, pdfUrl:', pdfUrl?.substring(0, 100))
+  console.log('🔄 PDFViewerWrapper render, pdfMetadata:', pdfMetadata ? 'present' : 'null')
+  console.log('🔄 PDFViewerWrapper render, role:', role)
 
   // Create the element once on mount
   useEffect(() => {
@@ -17,6 +49,7 @@ function PDFViewerWrapper({ pdfUrl }) {
     viewer.setAttribute('show-thumbnails', 'true')
     viewer.setAttribute('show-toolbar', 'true')
     viewer.setAttribute('zoom-percent', '100')
+    viewer.setAttribute('role', role)
 
     viewerRef.current = viewer
 
@@ -26,7 +59,7 @@ function PDFViewerWrapper({ pdfUrl }) {
       container.appendChild(viewer)
     }
 
-    console.log('✅ PDF viewer element created and mounted')
+    console.log('✅ PDF viewer element created and mounted with role:', role)
 
     // Cleanup on unmount
     return () => {
@@ -36,7 +69,7 @@ function PDFViewerWrapper({ pdfUrl }) {
       }
       viewerRef.current = null
     }
-  }, []) // Empty deps - only run once!
+  }, [role]) // Re-create if role changes
 
   // Update the pdf-url attribute when pdfUrl prop changes
   useEffect(() => {
@@ -51,6 +84,31 @@ function PDFViewerWrapper({ pdfUrl }) {
     }
   }, [pdfUrl]) // Run when pdfUrl changes
 
+  // Update the pdf-metadata attribute when pdfMetadata prop changes
+  useEffect(() => {
+    console.log('📊 pdfMetadata changed:', pdfMetadata ? 'has metadata' : 'null')
+
+    if (viewerRef.current) {
+      if (pdfMetadata) {
+        try {
+          // Stringify the metadata object for the attribute
+          const metadataJson = JSON.stringify(pdfMetadata)
+          console.log('📝 Setting pdf-metadata attribute, length:', metadataJson.length)
+          viewerRef.current.setAttribute('pdf-metadata', metadataJson)
+          console.log('✅ pdf-metadata attribute set successfully')
+        } catch (error) {
+          console.error('❌ Error stringifying metadata:', error)
+        }
+      } else {
+        // Remove the attribute if metadata is null
+        console.log('🗑️ Removing pdf-metadata attribute')
+        viewerRef.current.removeAttribute('pdf-metadata')
+      }
+    } else {
+      console.log('⚠️ Cannot set pdf-metadata - viewerRef is null')
+    }
+  }, [pdfMetadata]) // Run when pdfMetadata changes
+
   return <div className="pdf-viewer-mount-point"></div>
 }
 
@@ -62,6 +120,7 @@ function App() {
   const [error, setError] = useState(null)
   const [selectedPdf, setSelectedPdf] = useState(null)
   const [pdfUrl, setPdfUrl] = useState(null)
+  const [pdfMetadata, setPdfMetadata] = useState(null)
   const [viewerKey, setViewerKey] = useState(0)
   const [metadataModal, setMetadataModal] = useState({ open: false, pdf: null })
   const [metadataText, setMetadataText] = useState('')
@@ -190,6 +249,27 @@ function App() {
       if (data.downloadUrl) {
         console.log('🔗 Setting pdfUrl to:', data.downloadUrl.substring(0, 100))
         setPdfUrl(data.downloadUrl)
+      }
+
+      // Fetch metadata for the PDF
+      console.log('🌐 Fetching metadata for PDF:', pdf.id)
+      try {
+        const metadataResponse = await fetch(`${API_URL}/api/pdfs/${pdf.id}/metadata`)
+
+        if (metadataResponse.ok) {
+          const metadata = await metadataResponse.json()
+          console.log('✅ Got metadata:', metadata)
+          setPdfMetadata(metadata)
+        } else if (metadataResponse.status === 404) {
+          console.log('ℹ️ No metadata found for this PDF')
+          setPdfMetadata(null)
+        } else {
+          console.warn('⚠️ Failed to fetch metadata, status:', metadataResponse.status)
+          setPdfMetadata(null)
+        }
+      } catch (metadataErr) {
+        console.warn('⚠️ Error fetching metadata (non-fatal):', metadataErr)
+        setPdfMetadata(null)
       }
     } catch (err) {
       setError('Failed to load PDF')
@@ -434,12 +514,12 @@ function App() {
           <section className="pdf-viewer-section">
             <div className="viewer-header">
               <h2>Viewing: {selectedPdf.filename}</h2>
-              <button onClick={() => { setSelectedPdf(null); setPdfUrl(null); }} className="close-viewer-btn">
+              <button onClick={() => { setSelectedPdf(null); setPdfUrl(null); setPdfMetadata(null); }} className="close-viewer-btn">
                 Close Viewer
               </button>
             </div>
             <div className="viewer-container">
-              <PDFViewerWrapper pdfUrl={pdfUrl} />
+              <PDFViewerWrapper pdfUrl={pdfUrl} pdfMetadata={pdfMetadata} role="patient" />
             </div>
           </section>
         )}

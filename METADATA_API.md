@@ -80,13 +80,22 @@ Associates JSON metadata with a PDF document. Creates new metadata or updates ex
 curl -X POST http://localhost:3000/api/pdfs/pdf_abc123/metadata \
   -H "Content-Type: application/json" \
   -d '{
-    "title": "Q4 Financial Report",
-    "author": "John Doe",
-    "tags": ["finance", "quarterly", "2024"],
-    "category": "reports",
-    "customFields": {
-      "department": "Finance",
-      "approvedBy": "Jane Smith"
+    "summary": {
+      "documentType": "prescription",
+      "pageCount": 1,
+      "status": "processed"
+    },
+    "template": {
+      "templateId": "template_xyz",
+      "version": "1.0"
+    },
+    "pdfInfo": {
+      "title": "Patient Prescription Form",
+      "author": "Dr. Smith"
+    },
+    "workflow": {
+      "currentStep": "review",
+      "assignedTo": "pharmacy_tech_001"
     }
   }'
 ```
@@ -97,13 +106,22 @@ curl -X POST http://localhost:3000/api/pdfs/pdf_abc123/metadata \
   "message": "Metadata created successfully",
   "s3Key": "pdf_abc123",
   "metadata": {
-    "title": "Q4 Financial Report",
-    "author": "John Doe",
-    "tags": ["finance", "quarterly", "2024"],
-    "category": "reports",
-    "customFields": {
-      "department": "Finance",
-      "approvedBy": "Jane Smith"
+    "summary": {
+      "documentType": "prescription",
+      "pageCount": 1,
+      "status": "processed"
+    },
+    "template": {
+      "templateId": "template_xyz",
+      "version": "1.0"
+    },
+    "pdfInfo": {
+      "title": "Patient Prescription Form",
+      "author": "Dr. Smith"
+    },
+    "workflow": {
+      "currentStep": "review",
+      "assignedTo": "pharmacy_tech_001"
     }
   },
   "createdAt": "2024-01-15T10:30:00.000Z",
@@ -127,9 +145,18 @@ curl http://localhost:3000/api/pdfs/pdf_abc123/metadata
 {
   "s3Key": "pdf_abc123",
   "metadata": {
-    "title": "Q4 Financial Report",
-    "author": "John Doe",
-    "tags": ["finance", "quarterly", "2024"]
+    "summary": {
+      "documentType": "prescription",
+      "pageCount": 1
+    },
+    "template": {
+      "templateId": "template_xyz",
+      "version": "1.0"
+    },
+    "pdfInfo": {
+      "title": "Patient Prescription Form",
+      "author": "Dr. Smith"
+    }
   },
   "createdAt": "2024-01-15T10:30:00.000Z",
   "updatedAt": "2024-01-15T10:30:00.000Z"
@@ -187,7 +214,12 @@ curl http://localhost:3000/api/metadata
     {
       "s3Key": "pdf_abc123",
       "metadata": {
-        "title": "Q4 Financial Report"
+        "summary": {
+          "documentType": "prescription"
+        },
+        "pdfInfo": {
+          "title": "Patient Prescription Form"
+        }
       },
       "createdAt": "2024-01-15T10:30:00.000Z",
       "updatedAt": "2024-01-15T10:30:00.000Z"
@@ -195,7 +227,12 @@ curl http://localhost:3000/api/metadata
     {
       "s3Key": "pdf_def456",
       "metadata": {
-        "title": "Annual Summary"
+        "summary": {
+          "documentType": "consent-form"
+        },
+        "pdfInfo": {
+          "title": "Patient Consent Form"
+        }
       },
       "createdAt": "2024-01-16T09:15:00.000Z",
       "updatedAt": "2024-01-16T09:15:00.000Z"
@@ -220,28 +257,60 @@ curl http://localhost:3000/api/metadata
 - `createdAt` (String) - ISO 8601 timestamp when metadata was first created
 - `updatedAt` (String) - ISO 8601 timestamp of last update
 
-### Metadata Field Guidelines
+### Metadata Field Structure
 
-The `metadata` field accepts any valid JSON object. Recommended structure:
+The `metadata` field follows a defined structure with the following optional fields. Each field is a generic object whose detailed shape will be finalized later:
 
 ```json
 {
-  "title": "Document Title",
-  "author": "Author Name",
-  "tags": ["tag1", "tag2"],
-  "category": "category-name",
-  "description": "Document description",
-  "customFields": {
-    "field1": "value1",
-    "field2": "value2"
-  }
+  "summary": {},           // Object - shape to be finalized
+  "template": {},          // Object - shape to be finalized
+  "stampz": {},            // Object - shape to be finalized
+  "workflow": {},          // Object - shape to be finalized
+  "erxStickers": {},       // Object - shape to be finalized
+  "pdfInfo": {},           // Object - shape to be finalized
+  "fieldAssignments": {}   // Object - shape to be finalized
+}
+```
+
+**Field Descriptions:**
+
+- **summary**: Summary information about the PDF
+- **template**: Template-related data and configuration
+- **stampz**: Stamp/annotation data applied to the PDF
+- **workflow**: Workflow state and progression data
+- **erxStickers**: Electronic prescription stickers and markers
+- **pdfInfo**: PDF document information and properties
+- **fieldAssignments**: Field mapping and assignment data
+
+**Example Record:**
+```json
+{
+  "s3Key": "pdf_abc123",
+  "metadata": {
+    "summary": {
+      "documentType": "prescription",
+      "pageCount": 1
+    },
+    "template": {
+      "templateId": "template_xyz",
+      "version": "1.0"
+    },
+    "pdfInfo": {
+      "title": "Patient Prescription",
+      "author": "Dr. Smith"
+    }
+  },
+  "createdAt": "2024-01-15T10:30:00.000Z",
+  "updatedAt": "2024-01-15T10:30:00.000Z"
 }
 ```
 
 **Validation:**
-- Must be a valid JSON object
-- No strict schema enforcement (flexible design)
+- All fields in the `metadata` object are optional
+- Each field can contain any valid JSON object
 - Maximum item size: 400 KB (DynamoDB limit)
+- The shapes of individual fields will be finalized and documented as they are defined
 
 ## Error Handling
 
