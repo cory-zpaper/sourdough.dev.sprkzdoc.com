@@ -4,6 +4,8 @@
 
 The Sourdough API now supports storing and managing JSON metadata for PDF documents using AWS DynamoDB. Metadata is associated with PDFs using their S3 key (PDF ID) as the identifier.
 
+**New:** Individual metadata sections can now be updated independently using the [Metadata Section API](./METADATA_SECTION_API.md). This provides better performance and prevents race conditions when updating different sections concurrently.
+
 ## Prerequisites
 
 ### 1. Install Dependencies

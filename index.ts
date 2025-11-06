@@ -95,6 +95,24 @@ interface PDFMetadataRecord {
   updatedAt: string;       // ISO 8601 timestamp
 }
 
+// Valid metadata section names
+const VALID_METADATA_SECTIONS = [
+  'summary',
+  'template',
+  'stampz',
+  'workflow',
+  'erxStickers',
+  'pdfInfo',
+  'fieldAssignments'
+] as const;
+
+type MetadataSectionName = typeof VALID_METADATA_SECTIONS[number];
+
+// Helper function to validate section names
+function isValidMetadataSection(section: string): section is MetadataSectionName {
+  return VALID_METADATA_SECTIONS.includes(section as MetadataSectionName);
+}
+
 // Template Interfaces
 
 // Base interface with common audit fields
@@ -241,6 +259,33 @@ const DynamoDBPDFMetadataRecordSchema = t.Object({
   createdAt: t.String({ description: 'ISO 8601 timestamp when record was created' }),
   updatedAt: t.String({ description: 'ISO 8601 timestamp when record was last updated' }),
 }, { description: 'Complete PDF metadata record from DynamoDB' });
+
+// Section-specific schemas for partial updates
+const MetadataSectionNameSchema = t.Union([
+  t.Literal('summary'),
+  t.Literal('template'),
+  t.Literal('stampz'),
+  t.Literal('workflow'),
+  t.Literal('erxStickers'),
+  t.Literal('pdfInfo'),
+  t.Literal('fieldAssignments')
+], { description: 'Valid metadata section names' });
+
+const MetadataSectionValueSchema = t.Any({
+  description: 'Section content - structure depends on section type'
+});
+
+const SectionUpdateResponseSchema = t.Object({
+  section: t.String({ description: 'Section name that was updated' }),
+  value: t.Any({ description: 'Updated section content' }),
+  updatedAt: t.String({ description: 'ISO 8601 timestamp' })
+}, { description: 'Response after updating a metadata section' });
+
+const SectionDeleteResponseSchema = t.Object({
+  message: t.String({ description: 'Success message' }),
+  section: t.String({ description: 'Section name that was removed' }),
+  updatedAt: t.String({ description: 'ISO 8601 timestamp' })
+}, { description: 'Response after deleting a metadata section' });
 
 const ViewerSettingsThemeSchema = t.Object({
   primaryColor: t.Optional(t.String()),
@@ -1496,6 +1541,358 @@ const app = new Elysia()
       tags: ['Metadata'],
       summary: 'List all metadata',
       description: 'Retrieves all PDF metadata entries stored in DynamoDB'
+    }
+  })
+
+  // ========================================
+  // Metadata Section Endpoints
+  // ========================================
+
+  // Get specific metadata section
+  .get("/api/pdfs/:id/metadata/:section", async ({ params, set }) => {
+    const { id, section } = params;
+
+    try {
+      // Validate section name
+      if (!isValidMetadataSection(section)) {
+        set.status = 400;
+        return {
+          error: `Invalid section name. Must be one of: ${VALID_METADATA_SECTIONS.join(', ')}`
+        };
+      }
+
+      // Get metadata record
+      const result = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      if (!result.Item) {
+        set.status = 404;
+        return { error: `Metadata not found for PDF: ${id}` };
+      }
+
+      // Return the specific section (or null if not set)
+      const sectionValue = result.Item.metadata?.[section] ?? null;
+      return sectionValue;
+    } catch (error) {
+      console.error("Error retrieving metadata section:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "getMetadataSection", endpoint: "/api/pdfs/:id/metadata/:section" },
+        extra: { pdfId: params.id, section: params.section },
+        level: "error",
+      });
+      set.status = 500;
+      return { error: "Failed to retrieve metadata section from DynamoDB" };
+    }
+  }, {
+    params: t.Object({
+      id: t.String({ description: 'PDF ID (S3 key)' }),
+      section: t.Union([
+        t.Literal('summary', { description: 'Summary information about the PDF' }),
+        t.Literal('template', { description: 'Template-related data and configuration' }),
+        t.Literal('stampz', { description: 'Stamp/annotation data applied to the PDF' }),
+        t.Literal('workflow', { description: 'Workflow state and progression data' }),
+        t.Literal('erxStickers', { description: 'Electronic prescription stickers and markers' }),
+        t.Literal('pdfInfo', { description: 'PDF document information and properties' }),
+        t.Literal('fieldAssignments', { description: 'Field mapping and assignment data' })
+      ], { description: 'Metadata section name' })
+    }),
+    response: {
+      200: t.Union([MetadataSectionValueSchema, t.Null()]),
+      400: t.Object({ error: t.String() }),
+      404: t.Object({ error: t.String() }),
+      500: t.Object({ error: t.String() })
+    },
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Get specific metadata section',
+      description: 'Retrieves a single section of PDF metadata. Returns the section content or null if not set.'
+    }
+  })
+
+  // Replace entire metadata section (PUT)
+  .put("/api/pdfs/:id/metadata/:section", async ({ params, body, set }) => {
+    const { id, section } = params;
+
+    try {
+      // Validate section name
+      if (!isValidMetadataSection(section)) {
+        set.status = 400;
+        return {
+          error: `Invalid section name. Must be one of: ${VALID_METADATA_SECTIONS.join(', ')}`
+        };
+      }
+
+      // Validate body is an object
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        set.status = 400;
+        return { error: "Section value must be a JSON object" };
+      }
+
+      const now = new Date().toISOString();
+
+      // Get existing metadata record (or create new one)
+      const existingResult = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      const isNew = !existingResult.Item;
+      const metadata = existingResult.Item?.metadata || {};
+
+      // Replace the entire section
+      metadata[section] = body;
+
+      const metadataRecord = {
+        s3Key: id,
+        metadata,
+        createdAt: existingResult.Item?.createdAt || now,
+        updatedAt: now,
+      };
+
+      // Save to DynamoDB
+      await docClient.send(
+        new PutCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Item: metadataRecord,
+        })
+      );
+
+      set.status = isNew ? 201 : 200;
+      return {
+        section,
+        value: body,
+        updatedAt: now,
+      };
+    } catch (error) {
+      console.error("Error updating metadata section:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "putMetadataSection", endpoint: "/api/pdfs/:id/metadata/:section" },
+        extra: { pdfId: params.id, section: params.section },
+        level: "error",
+      });
+      set.status = 500;
+      return { error: "Failed to update metadata section in DynamoDB" };
+    }
+  }, {
+    params: t.Object({
+      id: t.String({ description: 'PDF ID (S3 key)' }),
+      section: t.Union([
+        t.Literal('summary', { description: 'Summary information about the PDF' }),
+        t.Literal('template', { description: 'Template-related data and configuration' }),
+        t.Literal('stampz', { description: 'Stamp/annotation data applied to the PDF' }),
+        t.Literal('workflow', { description: 'Workflow state and progression data' }),
+        t.Literal('erxStickers', { description: 'Electronic prescription stickers and markers' }),
+        t.Literal('pdfInfo', { description: 'PDF document information and properties' }),
+        t.Literal('fieldAssignments', { description: 'Field mapping and assignment data' })
+      ], { description: 'Metadata section name' })
+    }),
+    body: MetadataSectionValueSchema,
+    response: {
+      200: SectionUpdateResponseSchema,
+      201: SectionUpdateResponseSchema,
+      400: t.Object({ error: t.String() }),
+      500: t.Object({ error: t.String() })
+    },
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Replace metadata section',
+      description: 'Completely replaces a metadata section with new content. Creates metadata record if it does not exist.'
+    }
+  })
+
+  // Merge updates into metadata section (PATCH)
+  .patch("/api/pdfs/:id/metadata/:section", async ({ params, body, set }) => {
+    const { id, section } = params;
+
+    try {
+      // Validate section name
+      if (!isValidMetadataSection(section)) {
+        set.status = 400;
+        return {
+          error: `Invalid section name. Must be one of: ${VALID_METADATA_SECTIONS.join(', ')}`
+        };
+      }
+
+      // Validate body is an object
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        set.status = 400;
+        return { error: "Section value must be a JSON object" };
+      }
+
+      const now = new Date().toISOString();
+
+      // Get existing metadata record
+      const existingResult = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      const isNew = !existingResult.Item;
+      const metadata = existingResult.Item?.metadata || {};
+      const existingSection = metadata[section] || {};
+
+      // Shallow merge: merge body into existing section
+      const mergedSection = { ...existingSection, ...body };
+      metadata[section] = mergedSection;
+
+      const metadataRecord = {
+        s3Key: id,
+        metadata,
+        createdAt: existingResult.Item?.createdAt || now,
+        updatedAt: now,
+      };
+
+      // Save to DynamoDB
+      await docClient.send(
+        new PutCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Item: metadataRecord,
+        })
+      );
+
+      set.status = isNew ? 201 : 200;
+      return {
+        section,
+        value: mergedSection,
+        updatedAt: now,
+      };
+    } catch (error) {
+      console.error("Error merging metadata section:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "patchMetadataSection", endpoint: "/api/pdfs/:id/metadata/:section" },
+        extra: { pdfId: params.id, section: params.section },
+        level: "error",
+      });
+      set.status = 500;
+      return { error: "Failed to merge metadata section in DynamoDB" };
+    }
+  }, {
+    params: t.Object({
+      id: t.String({ description: 'PDF ID (S3 key)' }),
+      section: t.Union([
+        t.Literal('summary', { description: 'Summary information about the PDF' }),
+        t.Literal('template', { description: 'Template-related data and configuration' }),
+        t.Literal('stampz', { description: 'Stamp/annotation data applied to the PDF' }),
+        t.Literal('workflow', { description: 'Workflow state and progression data' }),
+        t.Literal('erxStickers', { description: 'Electronic prescription stickers and markers' }),
+        t.Literal('pdfInfo', { description: 'PDF document information and properties' }),
+        t.Literal('fieldAssignments', { description: 'Field mapping and assignment data' })
+      ], { description: 'Metadata section name' })
+    }),
+    body: MetadataSectionValueSchema,
+    response: {
+      200: SectionUpdateResponseSchema,
+      201: SectionUpdateResponseSchema,
+      400: t.Object({ error: t.String() }),
+      500: t.Object({ error: t.String() })
+    },
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Merge into metadata section',
+      description: 'Merges updates into a metadata section (shallow merge). Preserves existing fields not included in the update. Creates metadata record if it does not exist.'
+    }
+  })
+
+  // Delete metadata section
+  .delete("/api/pdfs/:id/metadata/:section", async ({ params, set }) => {
+    const { id, section } = params;
+
+    try {
+      // Validate section name
+      if (!isValidMetadataSection(section)) {
+        set.status = 400;
+        return {
+          error: `Invalid section name. Must be one of: ${VALID_METADATA_SECTIONS.join(', ')}`
+        };
+      }
+
+      const now = new Date().toISOString();
+
+      // Get existing metadata record
+      const existingResult = await docClient.send(
+        new GetCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: { s3Key: id },
+        })
+      );
+
+      if (!existingResult.Item) {
+        set.status = 404;
+        return { error: `Metadata not found for PDF: ${id}` };
+      }
+
+      const metadata = existingResult.Item.metadata || {};
+
+      // Check if section exists
+      if (!(section in metadata) || metadata[section] === undefined) {
+        set.status = 404;
+        return { error: `Section '${section}' not found in metadata` };
+      }
+
+      // Remove the section
+      delete metadata[section];
+
+      const metadataRecord = {
+        s3Key: id,
+        metadata,
+        createdAt: existingResult.Item.createdAt,
+        updatedAt: now,
+      };
+
+      // Save to DynamoDB
+      await docClient.send(
+        new PutCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Item: metadataRecord,
+        })
+      );
+
+      return {
+        message: `Section '${section}' removed successfully`,
+        section,
+        updatedAt: now,
+      };
+    } catch (error) {
+      console.error("Error deleting metadata section:", error);
+      Sentry.captureException(error, {
+        tags: { operation: "deleteMetadataSection", endpoint: "/api/pdfs/:id/metadata/:section" },
+        extra: { pdfId: params.id, section: params.section },
+        level: "error",
+      });
+      set.status = 500;
+      return { error: "Failed to delete metadata section from DynamoDB" };
+    }
+  }, {
+    params: t.Object({
+      id: t.String({ description: 'PDF ID (S3 key)' }),
+      section: t.Union([
+        t.Literal('summary', { description: 'Summary information about the PDF' }),
+        t.Literal('template', { description: 'Template-related data and configuration' }),
+        t.Literal('stampz', { description: 'Stamp/annotation data applied to the PDF' }),
+        t.Literal('workflow', { description: 'Workflow state and progression data' }),
+        t.Literal('erxStickers', { description: 'Electronic prescription stickers and markers' }),
+        t.Literal('pdfInfo', { description: 'PDF document information and properties' }),
+        t.Literal('fieldAssignments', { description: 'Field mapping and assignment data' })
+      ], { description: 'Metadata section name' })
+    }),
+    response: {
+      200: SectionDeleteResponseSchema,
+      400: t.Object({ error: t.String() }),
+      404: t.Object({ error: t.String() }),
+      500: t.Object({ error: t.String() })
+    },
+    detail: {
+      tags: ['Metadata'],
+      summary: 'Delete metadata section',
+      description: 'Removes a metadata section from the PDF metadata. Other sections remain unchanged.'
     }
   })
 
